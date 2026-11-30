@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, notExists, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../../db/index.js';
 import {
@@ -407,6 +407,7 @@ export interface ReviewsStore {
     page: number;
     pageSize: number;
     viewerUserId?: string;
+    excludeOpenReports?: boolean;
   }): Promise<{
     items: StoredReview[];
     total: number;
@@ -671,6 +672,52 @@ function isMissingMigrationError(err: unknown): boolean {
 // 1. IMPLEMENTACIÓN POSTGRESQL / DRIZZLE ORM (PRODUCCIÓN)
 // ============================================================================
 
+export function buildPublishedReviewsWhereClause(params: {
+  professorId: string;
+  subjectUuid?: string;
+  allowedSubjectIds?: string[];
+  excludeOpenReports?: boolean;
+}) {
+  const conditions = [
+    eq(professorReviews.professorId, params.professorId),
+    eq(professorReviews.status, 'published'),
+  ];
+  if (params.subjectUuid) {
+    conditions.push(eq(professorReviews.subjectId, params.subjectUuid));
+  }
+  if (params.allowedSubjectIds && params.allowedSubjectIds.length > 0) {
+    conditions.push(inArray(professorReviews.subjectId, params.allowedSubjectIds));
+  }
+  if (params.excludeOpenReports) {
+    conditions.push(
+      notExists(
+        db
+          .select({ one: sql`1` })
+          .from(reviewReports)
+          .where(
+            and(
+              eq(reviewReports.reviewId, professorReviews.id),
+              eq(reviewReports.status, 'open')
+            )
+          )
+      )
+    );
+  }
+  return and(...conditions);
+}
+
+export function buildPublishedReviewsCountQuery(params: {
+  professorId: string;
+  subjectUuid?: string;
+  allowedSubjectIds?: string[];
+  excludeOpenReports?: boolean;
+}) {
+  return db
+    .select({ value: count() })
+    .from(professorReviews)
+    .where(buildPublishedReviewsWhereClause(params));
+}
+
 export interface DrizzleReviewsStoreDeps {
   findDefaultPlan?: () => Promise<Pick<PublishedPlanWithCareer, 'plan' | 'career'> | null>;
   getUserSelectedPlanId?: (userId: string) => Promise<string | null>;
@@ -877,6 +924,7 @@ export class DrizzleReviewsStore implements ReviewsStore {
   async getProfessorById(
     professorId: string
   ): Promise<{ professor: ProfessorEntity; aliases: ProfessorAliasEntity[] } | null> {
+    if (!this.isValidUuid(professorId)) return null;
     try {
       const [prof] = await db
         .select()
@@ -1158,6 +1206,7 @@ export class DrizzleReviewsStore implements ReviewsStore {
     page: number;
     pageSize: number;
     viewerUserId?: string;
+    excludeOpenReports?: boolean;
   }) {
     if (params.allowedSubjectIds !== undefined && params.allowedSubjectIds.length === 0) {
       return {
@@ -1168,22 +1217,19 @@ export class DrizzleReviewsStore implements ReviewsStore {
       };
     }
 
-    const conditions = [
-      eq(professorReviews.professorId, params.professorId),
-      eq(professorReviews.status, 'published'),
-    ];
-    if (params.subjectUuid) {
-      conditions.push(eq(professorReviews.subjectId, params.subjectUuid));
-    }
-    if (params.allowedSubjectIds && params.allowedSubjectIds.length > 0) {
-      conditions.push(inArray(professorReviews.subjectId, params.allowedSubjectIds));
-    }
-    const whereClause = and(...conditions);
+    const whereClause = buildPublishedReviewsWhereClause({
+      professorId: params.professorId,
+      subjectUuid: params.subjectUuid,
+      allowedSubjectIds: params.allowedSubjectIds,
+      excludeOpenReports: params.excludeOpenReports,
+    });
 
-    const [totalRow] = await db
-      .select({ value: count() })
-      .from(professorReviews)
-      .where(whereClause);
+    const [totalRow] = await buildPublishedReviewsCountQuery({
+      professorId: params.professorId,
+      subjectUuid: params.subjectUuid,
+      allowedSubjectIds: params.allowedSubjectIds,
+      excludeOpenReports: params.excludeOpenReports,
+    });
     const total = Number(totalRow?.value || 0);
 
     const orderBy =
@@ -3628,6 +3674,7 @@ export class InMemoryReviewsStore implements ReviewsStore {
     page: number;
     pageSize: number;
     viewerUserId?: string;
+    excludeOpenReports?: boolean;
   }) {
     const allowedSet =
       params.allowedSubjectIds !== undefined ? new Set(params.allowedSubjectIds) : null;
@@ -3636,7 +3683,9 @@ export class InMemoryReviewsStore implements ReviewsStore {
         r.professorId === params.professorId &&
         r.status === 'published' &&
         (!params.subjectUuid || r.subjectId === params.subjectUuid) &&
-        (!allowedSet || allowedSet.has(r.subjectId))
+        (!allowedSet || allowedSet.has(r.subjectId)) &&
+        (!params.excludeOpenReports ||
+          !this.reportsList.some((rp) => rp.reviewId === r.id && rp.status === 'open'))
     );
 
     list.sort((a, b) => {
