@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import { env } from './config/env.js';
+import { env, allowedClientOrigins, primaryClientOrigin } from './config/env.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { AuthController } from './modules/auth/auth.controller.js';
 import { AuthService } from './modules/auth/auth.service.js';
@@ -41,8 +41,12 @@ import { errorHandler } from './middlewares/error.middleware.js';
 export function createApp(options?: {
   reviewsStore?: ReviewsStore;
   userStateStore?: UserStateStore;
+  allowedOrigins?: readonly string[];
+  nodeEnv?: string;
 }) {
   const instance = express();
+  const corsAllowedOrigins = options?.allowedOrigins ?? allowedClientOrigins;
+  const effectiveNodeEnv = options?.nodeEnv ?? env.NODE_ENV;
   const reviewsStore = options?.reviewsStore || defaultReviewsStore;
   setActiveReviewsStore(options?.reviewsStore || null);
   const userStateStore = options?.userStateStore || defaultUserStateStore;
@@ -60,7 +64,7 @@ export function createApp(options?: {
   instance.use(
     helmet({
       contentSecurityPolicy:
-        env.NODE_ENV === 'production'
+        effectiveNodeEnv === 'production'
           ? {
               directives: {
                 defaultSrc: ["'self'"],
@@ -85,8 +89,11 @@ export function createApp(options?: {
 
         try {
           const originUrl = new URL(origin).origin;
-          const clientUrl = new URL(env.CLIENT_ORIGIN).origin;
-          if (originUrl === clientUrl || env.NODE_ENV === 'development' || env.NODE_ENV === 'test') {
+          if (
+            corsAllowedOrigins.includes(originUrl) ||
+            effectiveNodeEnv === 'development' ||
+            effectiveNodeEnv === 'test'
+          ) {
             return callback(null, true);
           }
         } catch {
@@ -239,7 +246,9 @@ if (process.env.NODE_ENV !== 'test' && currentFile === entryFile) {
 
   app.listen(env.PORT, () => {
     console.log(`🚀 Servidor backend escuchando en puerto ${env.PORT} (${env.NODE_ENV})`);
-    console.log(`🌐 CLIENT_ORIGIN configurado: ${env.CLIENT_ORIGIN}`);
+    console.log(
+      `🌐 CLIENT_ORIGIN permitido(s): ${allowedClientOrigins.join(', ')} (principal: ${primaryClientOrigin})`
+    );
     console.log(`🩺 Health check: http://localhost:${env.PORT}/api/health`);
   });
 }
