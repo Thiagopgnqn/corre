@@ -924,3 +924,63 @@ El catálogo `server/seed-data/plan2023-catalog.json` define `60` materias; `SUB
 - **10.9. Estado actual:** **Tramo 2B cerrado y endurecido** (en rama `etapa2`, sin push a remoto y sin comenzar Tramo 2C) -> pendiente de avanzar hacia **Tramo 2C/2D** (catálogo multi-plan, publicación y selección de carrera/plan por el estudiante).
 - **10.10. Actualización automática de estado al guardar cursada (`fix-cursada-estado`):**
   - El camino Drizzle de `DrizzleReviewsStore.saveUserEnrollment` (`db.transaction`, `SELECT ... FROM subject_progress ... FOR UPDATE` y `upgradeSubjectProgressWithDb` con `INSERT ... ON CONFLICT (user_id, subject_id) DO UPDATE` y `CASE` monotónico derivado de `SUBJECT_STATUS_RANK`) queda cubierto en local por compilación SQL (`.toSQL()`) con paridad `108/108` frente a `resolveSubjectStatusFromEnrollment` y por la suite completa sobre almacenes en memoria (`InMemoryReviewsStore` + `InMemoryUserStateStore`), pero **NO está probado contra un PostgreSQL real en la máquina local**; su validación end-to-end contra Postgres real queda asignada al ensayo único en la rama temporal de Neon antes de promover a producción.
+
+---
+
+## 11. Acceso público de solo lectura
+
+Rama de desarrollo: `feature/acceso-publico` (base `origin/master` = `a5e21cf`), **sin migraciones SQL** (`server/drizzle/` sin modificaciones) y con acceso público estrictamente de solo lectura para: (1) Mapa de Correlativas y ficha lateral de materia, (2) Directorio y puntuaciones/comentarios moderados de Profesores, y (3) Listado de metadatos y términos de la Biblioteca. Todo guardado de progreso, estados, notas, cursadas, finales, reseñas, subida/descarga de archivos, horarios, estadísticas y administración sigue requiriendo sesión autenticada y verificada.
+
+### 11.1 Decisiones de arquitectura, endpoints y listas blancas
+
+1. **Endpoints exclusivos `GET /api/public/*`** (`server/src/modules/public/public.routes.ts`, `public.controller.ts`):
+   - `GET /api/public/catalog/version`
+   - `GET /api/public/catalog/careers`
+   - `GET /api/public/catalog/plans/:planId` (`'current'` o UUID de plan publicado)
+   - `GET /api/public/professors`
+   - `GET /api/public/professors/:id`
+   - `GET /api/public/professors/:id/reviews` (`pageSize` acotado en servidor y cliente a `<= 10`)
+   - `GET /api/public/library/subjects`
+   - `GET /api/public/library/files` (`pageSize` acotado en servidor y cliente a `<= 30`)
+   - Todo método distinto de `GET` sobre `/api/public/*` responde `405 Method Not Allowed` con cabecera `Allow: GET`. No requieren cookie de sesión ni cabecera CSRF `X-Requested-With`.
+   - Todo `?planId=` o `:planId` valida existencia y estado `'published'` (carrera `'published'` y plan activo); planes en `'draft'`, `'archived'`, inactivos o inexistentes devuelven `404`.
+2. **Listas blancas estrictas de serialización (`server/src/modules/public/public.serializers.ts`):**
+   - **Reseña pública (`15` campos exactos):** `id`, `overall`, `clarity`, `treatment`, `availability`, `difficulty`, `wouldRecommend`, `comment`, `subjectId`, `subjectCode`, `subjectName`, `academicYear`, `term`, `createdAt`, `helpfulCount`.
+     - Excluye deliberadamente `studentLabel`, `attendedPeriod`, `attendedDeclared`, `authorEmail`, `authorUserId`, `viewerHasVotedHelpful` y `viewerHasReported`.
+     - La fecha `createdAt` se serializa como `YYYY-MM` (nunca timestamp completo).
+     - Umbral de anonimato temporal: `academicYear` y `term` solo se exponen cuando el docente alcanza `MIN_REVIEWS_TO_SHOW_ATTENDED_PERIOD = 5` reseñas publicadas; por debajo devuelven `null`.
+   - **Archivo público de Biblioteca (`17` campos exactos):** `id`, `subjectId`, `subjectCode`, `subjectName`, `kind`, `academicYear`, `term`, `examInstance`, `hasSolution`, `title`, `description`, `professorNames`, `mimeType`, `sizeBytes`, `downloadCount`, `helpfulCount`, `createdAt`.
+     - `description` truncada a `300` caracteres.
+     - Excluye `originalFilename`, `storageKey`, `sha256`, `uploaderUserId`, `downloadUrl` y `hasVotedHelpful`.
+3. **Moderación y privacidad en reseñas y Biblioteca:**
+   - Reseñas con estado `hidden`, `removed` o con al menos un reporte en estado `open` (`NOT EXISTS` sobre `review_reports`) quedan excluidas de `/api/public/professors/:id/reviews` y de los agregados públicos (`DrizzleReviewsStore` y store en memoria).
+   - `Cache-Control` en `/api/public/professors/:id/reviews` usa `public, max-age=60` **sin** `stale-while-revalidate`, de modo que un comentario ocultado o reportado deje de servirse en pocos minutos.
+   - Biblioteca pública lista y contabiliza exclusivamente archivos en estado `approved`.
+   - En frontend (`ProfessorDetailModal.tsx`), los comentarios públicos se renderizan estrictamente como **texto plano React** (`0` `dangerouslySetInnerHTML`, `0` parseo HTML/links/markdown).
+4. **Endurecimiento de ruta preexistente de horarios:**
+   - `GET /api/catalog/schedule` pasa a exigir `requireAuth` (`server/src/modules/catalog/catalog.routes.ts`), manteniendo públicos únicamente `/api/catalog/*` ya documentados para compatibilidad y todo el árbol nuevo bajo `/api/public/*`.
+5. **Estado local `stack_auth_hint` (3 estados) y regla definitiva `401/403`:**
+   - Clave en `localStorage`: `stack_auth_hint` (`src/utils/authGate.ts`).
+     - `'0'`: visitante anónimo confirmado -> al iniciar la app hace **0** peticiones a `/api/me` o `/api/auth/refresh`.
+     - `'1'`: hubo sesión previa -> sondea `/api/me` (con aviso de cold-start a los `2.5 s`).
+     - Ausente (`null`): sondea una única vez `/api/me`.
+   - **Regla estricta ante errores (`src/api/client.ts` y `src/utils/authGate.ts`):** `stack_auth_hint` **solo** cambia a `'0'` ante un rechazo definitivo `401` o `403` de `POST /api/auth/refresh` o `GET /api/me` (y al cerrar sesión / cancelar registro / eliminar cuenta). Ante errores de red, timeouts, `503` o cualquier `5xx` (arranque en frío de Render), **no** sobrescribe la marca ni entra a modo público: `App.tsx` muestra pantalla de espera/reintento (`session-error-screen`) y bloquea la carga anónima en `CareerContext`.
+   - En modo anónimo (`!isAuthenticated`), el frontend utiliza exclusivamente `publicFetch` (`GET`, `credentials: 'omit'`, sin `X-Requested-With`, caché aislada `mi_carrera_public_catalog_cache_v1:*` y `mi_carrera_public_selected_plan_id_v1`), nunca migra ni escribe `localStorage` personal (progreso, ajustes, tutorial, `ui_mobile_graph_view`, `stack:library-welcome-seen:*`).
+
+### 11.2 Rate limit público y diagnóstico de proxies (`public.rateLimiter.ts`)
+
+- Implementado de forma aislada en `server/src/modules/public/public.rateLimiter.ts` sin modificar el comportamiento del login:
+  - **`getPublicClientIp(req, hops)`:** parsea `X-Forwarded-For` desde la **derecha**, normaliza `::ffff:`, acota cada entrada a `64` caracteres (`MAX_KEY_LENGTH`), y selecciona `entries[entries.length - hops]` cuando `entries.length >= hops` (si `entries.length < hops`, usa `entries[0]`; sin cabecera, usa `req.socket.remoteAddress`). Nunca lee `req.ip` ni la entrada de más a la izquierda sin validar saltos.
+  - **`getLastHopIp(req)`:** toma la última entrada de `X-Forwarded-For` (o `req.socket.remoteAddress`) como balde paraguas anti-bypass cuando un cliente llama directo al backend rotando encabezados falsos a la izquierda.
+  - **Doble balde configurado por entorno (`server/src/config/env.ts`):**
+    - `PUBLIC_TRUSTED_HOPS`: entero `>= 1`, default `2`.
+    - `PUBLIC_RATE_LIMIT_PER_MIN`: límite por `clientIp`, default `120` req/min.
+    - `PUBLIC_RATE_LIMIT_UMBRELLA_PER_MIN`: límite paraguas por `lastHop`, default `1500` req/min.
+  - **Cota de memoria (`BoundedCounterMap`):** máximo `MAX_TRACKED_KEYS = 10_000` claves por mapa (claves truncadas a `64` chars). Al alcanzar el tope, primero barre entradas vencidas (`sweepExpired`) y, si sigue lleno, desaloja la entrada más antigua antes de insertar.
+  - **Diagnóstico controlado (`RATE_LIMIT_DEBUG=1`):** apagado por defecto. Cuando vale `'1'`, imprime en consola **solo las primeras `20` requests por arranque** únicamente `xffEntries=<n>` y `clientEqualsLastHop=<true|false>`, **nunca direcciones IP**.
+
+### 11.3 Pendientes de seguridad fuera de esta rama
+
+1. **`getClientIp` y `instance.set('trust proxy', true)` en login/auth:** `server/src/middlewares/rateLimiter.middleware.ts` y `server/src/app.ts` mantienen el comportamiento preexistente para autenticación; queda pendiente para un cambio aparte medir los saltos reales con `RATE_LIMIT_DEBUG=1` y migrar el rate limiter de login al criterio de `X-Forwarded-For` desde la derecha.
+2. **Mapas sin cota de memoria en login/auth:** `ipAttempts` y `emailAttempts` en `rateLimiter.middleware.ts` no utilizan `BoundedCounterMap` ni cota `MAX_TRACKED_KEYS` en esta rama.
+3. **Política de desalojo de `BoundedCounterMap`:** al llenarse tras el barrido de vencidas, `BoundedCounterMap` desaloja por orden de inserción (FIFO/antigüedad en `Map`), lo cual puede reiniciar el contador temprano de la clave más vieja bajo ataques masivos con `> 10 000` orígenes por minuto; suficiente para contención de RAM, a reevaluar si el tráfico escala.
