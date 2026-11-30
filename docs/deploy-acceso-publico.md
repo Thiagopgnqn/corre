@@ -26,7 +26,7 @@ Revisar/cargar en **Render -> `mi-carrera-api` -> Environment** **antes** de dis
 | Variable | Valor inicial recomendado | Descripción |
 |---|---|---|
 | `RATE_LIMIT_DEBUG` | `1` *(temporal, solo para medición inicial)* | Imprime en consola **solo para las primeras 20 requests** de cada arranque `xffEntries=<n> clientEqualsLastHop=<bool>` (**nunca** imprime IPs). Apagar al finalizar el paso 4. |
-| `PUBLIC_TRUSTED_HOPS` | *(opcional; default `2`)* | Cantidad de saltos confiables desde la **derecha** de `X-Forwarded-For` (`Vercel -> Render` = `2` saltos típicos). Solo definir si el paso 3 muestra otro valor real. |
+| `PUBLIC_TRUSTED_HOPS` | **`4`** *(medido en producción; default de código `2`)* | Cantidad de saltos confiables desde la **derecha** de `X-Forwarded-For`. En producción la cadena es `Vercel -> Cloudflare -> Render`, por lo que `PUBLIC_TRUSTED_HOPS=4` extrae la IP real del cliente. |
 | `PUBLIC_RATE_LIMIT_PER_MIN` | *(opcional; default `120`)* | Límite por `clientIp` en `/api/public/*` por minuto. |
 | `PUBLIC_RATE_LIMIT_UMBRELLA_PER_MIN` | *(opcional; default `1500`)* | Tope paraguas por `lastHop` por minuto contra rotación de `X-Forwarded-For` directo a Render. |
 
@@ -71,12 +71,17 @@ curl.exe -i https://corre-lbhv.onrender.com/api/public/catalog/version
 curl.exe -i -H "X-Forwarded-For: 1.1.1.1, 2.2.2.2" https://corre-lbhv.onrender.com/api/public/catalog/version
 ```
 
-**Cómo leer el log en Render:**
+**Cómo leer el log en Render (con valores reales medidos en producción):**
 - **`RATE_LIMIT_DEBUG=1`** registra líneas con formato:
   `[PublicRateLimitDebug X/20] xffEntries=<N> clientEqualsLastHop=<true|false>`
-- **Prueba 1 (vía Vercel):** esperás `xffEntries >= 2` (cliente + proxy Vercel + edge Render) y `clientEqualsLastHop=false` con `PUBLIC_TRUSTED_HOPS=2`. Si `xffEntries` fuera `3` porque hay otro hop intermedio de Cloudflare/Vercel antes de Render y observás el salto correcto en la prueba comparada con Prueba 2, ajustar `PUBLIC_TRUSTED_HOPS` en Render al valor medido (`xffEntries` de Prueba 1 menos la cantidad de IPs externas que envía tu cliente si no usás proxy propio; típicamente `2` para `Vercel -> Render`, o `1` si llamaras directo a Render).
-- **Prueba 2 (directo a Render):** sirve de referencia de cuántos hops agrega Render por sí solo (`xffEntries_directo`). Si Vercel agrega `K` entradas extra sobre el directo (`xffEntries_vercel - xffEntries_directo`), entonces `PUBLIC_TRUSTED_HOPS = xffEntries_directo + K` o el hop exacto de cliente `entries[entries.length - PUBLIC_TRUSTED_HOPS]`.
-- **Prueba 3 (directo a Render con XFF falso `1.1.1.1, 2.2.2.2`):** con un `PUBLIC_TRUSTED_HOPS` bien calibrado (`<= xffEntries_directo + ...` según topología), la IP usada nunca toma el `1.1.1.1` del borde izquierdo; además `getLastHopIp` siempre cae dentro de los hops finales de plataforma.
+
+| Prueba | Origen del pedido | `xffEntries` medido | Lectura de saltos |
+|---|---|---|---|
+| **Prueba 1** | Por Vercel (`https://corre-ten.vercel.app/api/public/catalog/version`) | **4 entradas** | Cliente + proxy Vercel + Cloudflare + edge Render (`clientEqualsLastHop=false`). |
+| **Prueba 2** | Directo a Render (`https://corre-lbhv.onrender.com/api/public/catalog/version`) | **3 entradas** | Hay un Cloudflare delante de Render (`client + Cloudflare + Render`), 1 hop menos que vía Vercel. |
+| **Prueba 3** | Directo a Render con `X-Forwarded-For: 1.1.1.1, 2.2.2.2` falso | **5 entradas** | Las 2 IPs falsas quedan a la izquierda de la IP real + los saltos de plataforma a la derecha. |
+
+- **Valor correcto en Render:** configurar **`PUBLIC_TRUSTED_HOPS=4`** (contando desde la derecha sobre los pedidos que llegan por Vercel, toma la IP real del cliente sin confiar en entradas falsificadas por la izquierda en tráfico directo a Render).
 
 ---
 
@@ -121,9 +126,10 @@ curl.exe -i https://corre-ten.vercel.app/api/public/catalog/plans/<DRAFT_PLAN_ID
 curl.exe -i https://corre-ten.vercel.app/api/catalog/schedule
 ```
 
-5. **Propagación de moderación en pocos minutos:**
+5. **Propagación inmediata de moderación de reseñas y comportamiento real de caché:**
    - En un entorno/plan de prueba o sobre una reseña recién reportada/ocultada desde `/#admin`, consultar `GET https://corre-ten.vercel.app/api/public/professors/<PROFESSOR_ID>/reviews`.
-   - Esperado: como la cabecera enviada es `Cache-Control: public, max-age=60` (sin `stale-while-revalidate`), tras esperar ~60–120 segundos el comentario ocultado o reportado como `open` deja de aparecer en la respuesta pública.
+   - Esperado: como `GET /api/public/professors/:id/reviews` envía **`Cache-Control: no-store`** (ninguna caché compartida ni de navegador puede guardarla), el comentario ocultado, reportado como `open` o dado de baja **deja de verse en el siguiente pedido** (de inmediato).
+   - **Nota sobre los demás endpoints públicos:** en producción se verificó que Vercel puede servir copias más viejas que `max-age` (p. ej. `X-Vercel-Cache: STALE` con `Age` superior al `max-age` configurado). Por eso, los endpoints que conservan `max-age` y `stale-while-revalidate` —incluidos el listado/archivos de la Biblioteca y los puntajes agregados de profesores— pueden quedar desactualizados unos minutos.
 6. **Navegador en producción (`https://corre-ten.vercel.app`):** abrir en incógnito y recorrer el checklist de pestaña Network, modo anónimo (`390 px` y escritorio), acciones bloqueadas abriendo login y regreso tras autenticar (`returnToHash`).
 
 ---

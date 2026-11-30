@@ -20,7 +20,7 @@ import {
 const CACHE_VERSION = 'public, max-age=60, stale-while-revalidate=300';
 const CACHE_PLAN = 'public, max-age=3600, stale-while-revalidate=86400';
 const CACHE_LISTINGS = 'public, max-age=300, stale-while-revalidate=600';
-const CACHE_REVIEWS = 'public, max-age=60';
+const CACHE_REVIEWS = 'no-store';
 
 function parseBoundedInt(raw: unknown, fallback: number, min: number, max: number): number {
   if (typeof raw !== 'string' || !raw.trim()) return fallback;

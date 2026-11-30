@@ -1100,7 +1100,7 @@ async function main() {
       headers: planEtag ? { 'If-None-Match': planEtag } : {},
     });
     assert(
-      revCacheControl === 'public, max-age=60' &&
+      revCacheControl === 'no-store' &&
         !revCacheControl.includes('stale-while-revalidate') &&
         rPubVer.headers.get('cache-control') === 'public, max-age=60, stale-while-revalidate=300' &&
         rPubPlan.headers.get('cache-control') === 'public, max-age=3600, stale-while-revalidate=86400' &&
@@ -1108,7 +1108,22 @@ async function main() {
         rPubLibFiles.headers.get('cache-control') === 'public, max-age=300, stale-while-revalidate=600' &&
         Boolean(planEtag) &&
         rPubPlan304.status === 304,
-      'Cabeceras Cache-Control correctas (reviews max-age=60 SIN stale-while-revalidate) y ETag/304 funcional'
+      'Cabeceras Cache-Control correctas (reviews no-store) y ETag/304 funcional'
+    );
+
+    assert(
+      rPubProfReviews.headers.get('cache-control') === 'no-store' &&
+        rPubProfUnder5Reviews.headers.get('cache-control') === 'no-store' &&
+        !revCacheControl.includes('public') &&
+        !revCacheControl.includes('max-age') &&
+        rPubVer.headers.get('cache-control') === 'public, max-age=60, stale-while-revalidate=300' &&
+        rPubCareers.headers.get('cache-control') === 'public, max-age=300, stale-while-revalidate=600' &&
+        rPubPlan.headers.get('cache-control') === 'public, max-age=3600, stale-while-revalidate=86400' &&
+        rPubProfs.headers.get('cache-control') === 'public, max-age=300, stale-while-revalidate=600' &&
+        rPubProfDetail.headers.get('cache-control') === 'public, max-age=300, stale-while-revalidate=600' &&
+        rPubLibSubs.headers.get('cache-control') === 'public, max-age=300, stale-while-revalidate=600' &&
+        rPubLibFiles.headers.get('cache-control') === 'public, max-age=300, stale-while-revalidate=600',
+      'GET /api/public/professors/:id/reviews responde Cache-Control: no-store y el resto conserva su cabecera actual'
     );
 
     // =========================================================================
