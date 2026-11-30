@@ -1,4 +1,4 @@
-import { env } from '../../config/env.js';
+import { env, primaryClientOrigin } from '../../config/env.js';
 import { db } from '../../db/index.js';
 import {
   users,
@@ -214,6 +214,10 @@ export interface LibraryFileNotificationItem extends LibraryCareerMailContext {
   createdAt: Date;
 }
 
+function resolveMailerAppOrigin(appOriginOverride?: string): string {
+  return (appOriginOverride ?? primaryClientOrigin).replace(/\/+$/, '');
+}
+
 /**
  * Template (a): Aviso al Administrador sobre nuevo material para revisar (individual).
  * REGLA ESTRICTA DE PRIVACIDAD: Nunca incluye el email ni la identidad del autor.
@@ -228,7 +232,8 @@ export function buildAdminNewMaterialEmail(
     sizeBytes: number;
     mimeType: string;
     createdAt: Date;
-  }
+  },
+  appOriginOverride?: string
 ): { subject: string; html: string; text: string } {
   const safeTitle = escapeHtml(data.title);
   const safeSubject = escapeHtml(data.subjectName);
@@ -245,7 +250,7 @@ export function buildAdminNewMaterialEmail(
     timeZone: 'America/Argentina/Cordoba',
   });
 
-  const appOrigin = env.CLIENT_ORIGIN || 'https://corre-ten.vercel.app';
+  const appOrigin = resolveMailerAppOrigin(appOriginOverride);
   const adminUrl = `${appOrigin}/#admin`;
 
   const subject = sanitizeSubject('Nuevo material para revisar en Stack');
@@ -361,7 +366,10 @@ ${textFooter}
 /**
  * Template (a-resumen / lote): Resumen consolidado para administradores con hasta 15 archivos.
  */
-export function buildAdminBatchSummaryEmail(items: LibraryFileNotificationItem[]): {
+export function buildAdminBatchSummaryEmail(
+  items: LibraryFileNotificationItem[],
+  appOriginOverride?: string
+): {
   subject: string;
   html: string;
   text: string;
@@ -369,26 +377,29 @@ export function buildAdminBatchSummaryEmail(items: LibraryFileNotificationItem[]
   const count = items.length;
   if (count === 1) {
     const item = items[0];
-    return buildAdminNewMaterialEmail({
-      title: item.title,
-      subjectName: item.subjectName,
-      kind: item.kind,
-      academicYear: item.academicYear,
-      term: item.term,
-      sizeBytes: item.sizeBytes,
-      mimeType: item.mimeType,
-      createdAt: item.createdAt,
-      careerId: item.careerId,
-      careerCode: item.careerCode,
-      careerName: item.careerName,
-      planName: item.planName,
-      facultyName: item.facultyName,
-    });
+    return buildAdminNewMaterialEmail(
+      {
+        title: item.title,
+        subjectName: item.subjectName,
+        kind: item.kind,
+        academicYear: item.academicYear,
+        term: item.term,
+        sizeBytes: item.sizeBytes,
+        mimeType: item.mimeType,
+        createdAt: item.createdAt,
+        careerId: item.careerId,
+        careerCode: item.careerCode,
+        careerName: item.careerName,
+        planName: item.planName,
+        facultyName: item.facultyName,
+      },
+      appOriginOverride
+    );
   }
 
   const { textFooter, htmlFooter } = buildDynamicMailerFooter(items);
   const subject = sanitizeSubject(`[Stack] ${count} nuevos materiales para revisar en la Biblioteca`);
-  const appOrigin = env.CLIENT_ORIGIN || 'https://corre-ten.vercel.app';
+  const appOrigin = resolveMailerAppOrigin(appOriginOverride);
   const adminUrl = `${appOrigin}/#admin`;
 
   const displayedItems = items.slice(0, 15);
@@ -517,7 +528,8 @@ export function buildUploaderApprovedEmail(
   data: LibraryCareerMailContext & {
     title: string;
     subjectName: string;
-  }
+  },
+  appOriginOverride?: string
 ): { subject: string; html: string; text: string } {
   const safeTitle = escapeHtml(data.title);
   const safeSubject = escapeHtml(data.subjectName);
@@ -529,7 +541,7 @@ export function buildUploaderApprovedEmail(
   const audienceHtml = data.careerName?.trim()
     ? `avanzar en ${escapeHtml(data.careerName.trim())}`
     : 'seguir avanzando en sus estudios';
-  const appOrigin = env.CLIENT_ORIGIN || 'https://corre-ten.vercel.app';
+  const appOrigin = resolveMailerAppOrigin(appOriginOverride);
   const libraryUrl = `${appOrigin}/#library`;
 
   const subject = sanitizeSubject('Tu aporte fue aprobado en Stack');
@@ -615,15 +627,16 @@ Stack - Plataforma Colaborativa Universitaria
  * Template (b-lote): Aviso de aprobación al estudiante para múltiples aportes.
  */
 export function buildUploaderGroupedApprovedEmail(
-  items: Array<LibraryCareerMailContext & { title: string; subjectName: string }>
+  items: Array<LibraryCareerMailContext & { title: string; subjectName: string }>,
+  appOriginOverride?: string
 ): { subject: string; html: string; text: string } {
   if (items.length === 1) {
-    return buildUploaderApprovedEmail(items[0]);
+    return buildUploaderApprovedEmail(items[0], appOriginOverride);
   }
 
   const count = items.length;
   const subject = sanitizeSubject(`Tus ${count} aportes fueron aprobados en Stack`);
-  const appOrigin = env.CLIENT_ORIGIN || 'https://corre-ten.vercel.app';
+  const appOrigin = resolveMailerAppOrigin(appOriginOverride);
   const libraryUrl = `${appOrigin}/#library`;
 
   const displayed = items.slice(0, 15);
@@ -733,14 +746,15 @@ export function buildUploaderRejectedEmail(
     title: string;
     subjectName: string;
     rejectionReason: string;
-  }
+  },
+  appOriginOverride?: string
 ): { subject: string; html: string; text: string } {
   const safeTitle = escapeHtml(data.title);
   const safeSubject = escapeHtml(data.subjectName);
   const careerPlanLabel = buildCareerPlanBadge(data);
   const safeCareerPlan = careerPlanLabel ? escapeHtml(careerPlanLabel) : null;
   const safeReason = escapeHtml(data.rejectionReason);
-  const appOrigin = env.CLIENT_ORIGIN || 'https://corre-ten.vercel.app';
+  const appOrigin = resolveMailerAppOrigin(appOriginOverride);
   const uploadsUrl = `${appOrigin}/#library/my-uploads`;
 
   const subject = sanitizeSubject('Tu aporte necesita cambios en Stack');
@@ -827,15 +841,16 @@ Stack - Plataforma Colaborativa Universitaria
  * Template (c-lote): Aviso de rechazo al estudiante para múltiples aportes.
  */
 export function buildUploaderGroupedRejectedEmail(
-  items: Array<LibraryCareerMailContext & { title: string; subjectName: string; rejectionReason: string }>
+  items: Array<LibraryCareerMailContext & { title: string; subjectName: string; rejectionReason: string }>,
+  appOriginOverride?: string
 ): { subject: string; html: string; text: string } {
   if (items.length === 1) {
-    return buildUploaderRejectedEmail(items[0]);
+    return buildUploaderRejectedEmail(items[0], appOriginOverride);
   }
 
   const count = items.length;
   const subject = sanitizeSubject(`Observaciones sobre tus ${count} aportes en Stack`);
-  const appOrigin = env.CLIENT_ORIGIN || 'https://corre-ten.vercel.app';
+  const appOrigin = resolveMailerAppOrigin(appOriginOverride);
   const uploadsUrl = `${appOrigin}/#library/my-uploads`;
 
   const displayed = items.slice(0, 15);
