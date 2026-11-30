@@ -77,6 +77,9 @@ const {
   mapPublicLibraryFileToCard,
 } = await import('../src/components/library/SubjectLibraryView.tsx');
 const { LibraryTermsPage } = await import('../src/components/library/LibraryTermsPage.tsx');
+const { LibraryPublicNotice } = await import('../src/components/library/LibraryHome.tsx');
+const { ReviewFormModal } = await import('../src/components/professors/ReviewFormModal.tsx');
+const { CONTACT_EMAIL } = await import('../src/config/brand.ts');
 const { LoginPromptScreenView } = await import('../src/components/auth/LoginPromptScreen.tsx');
 const { LoginPromptModalView } = await import('../src/components/auth/LoginPromptModal.tsx');
 
@@ -736,4 +739,133 @@ test('(f) Usuario con sesión mantiene badges personales, estado en lista, autor
     })
   );
   assert.ok(termsAuthHtml.includes('Aceptar Términos de la Biblioteca'));
+});
+
+// ============================================================================
+// (g) Aviso de visibilidad pública en ReviewFormModal + corrección de copy + mobile
+// ============================================================================
+test('(g) ReviewFormModal muestra el aviso de visibilidad pública antes de enviar, corrige texto contradictorio y cumple mobile 16px/44px', () => {
+  const expectedNotice =
+    'Tu reseña es pública: cualquier persona, tenga cuenta o no, puede leerla. No se muestra tu nombre ni tu email, pero evitá escribir datos personales tuyos o de otras personas. Mantené un tono respetuoso y centrado en la materia y la cursada.';
+
+  const formHtml = renderToStaticMarkup(
+    React.createElement(ReviewFormModal, {
+      isOpen: true,
+      onClose: () => {},
+      onSaved: () => {},
+      editingReview: {
+        id: 'rev-edit-1',
+        professorId: 'prof-1',
+        professorName: 'García, Ana',
+        subjectId: 'sub-uuid-101',
+        subjectCode: 101,
+        subjectName: 'Análisis Matemático I',
+        overall: 5,
+        clarity: 5,
+        treatment: 5,
+        availability: 4,
+        difficulty: 3,
+        wouldRecommend: true,
+        academicYear: 2025,
+        term: '1C',
+        comment: 'Muy claras las clases.',
+        status: 'published',
+        attendedDeclared: true,
+        helpfulCount: 2,
+        createdAt: '2026-11-01T00:00:00.000Z',
+        updatedAt: '2026-11-01T00:00:00.000Z',
+      },
+    })
+  );
+
+  assert.ok(formHtml.includes(expectedNotice));
+
+  const reviewFormSrc = fs.readFileSync(
+    path.join(rootDir, 'src/components/professors/ReviewFormModal.tsx'),
+    'utf8'
+  );
+  assert.ok(!reviewFormSrc.includes('100% anónima:</strong> solo se muestra'));
+  assert.ok(reviewFormSrc.includes('Pública y sin tu nombre:'));
+  assert.match(reviewFormSrc, /aria-label="Año de cursada"[\s\S]*?text-base/);
+  assert.match(reviewFormSrc, /aria-label="Modalidad o cuatrimestre de cursada"[\s\S]*?text-base/);
+  assert.match(reviewFormSrc, /aria-label="Año de cursada"[\s\S]*?min-h-\[44px\]/);
+  assert.match(reviewFormSrc, /aria-label="Modalidad o cuatrimestre de cursada"[\s\S]*?min-h-\[44px\]/);
+});
+
+// ============================================================================
+// (h) Sección legal de reseñas en LibraryTermsPage con los 4 títulos y CONTACT_EMAIL
+// ============================================================================
+test('(h) LibraryTermsPage incluye la nueva sección legal de reseñas con los 4 títulos, textos literales y CONTACT_EMAIL sin hardcodear', () => {
+  const catalog = makeSamplePlanCatalog();
+  const termsHtml = renderToStaticMarkup(
+    React.createElement(LibraryTermsPage, {
+      onBack: () => {},
+      career: catalog.career,
+      isAuthenticated: false,
+    })
+  );
+
+  // Las 5 secciones existentes intactas
+  assert.ok(termsHtml.includes('Finalidad y Gratuidad'));
+  assert.ok(termsHtml.includes('Material Permitido y Declaración de Autoría'));
+  assert.ok(termsHtml.includes('Moderación Previa Obligatoria'));
+  assert.ok(termsHtml.includes('Anonimato Estudiantil y Auditoría'));
+  assert.ok(termsHtml.includes('Procedimiento de Baja por Infracción de Derechos (Notice and Takedown)'));
+
+  // 4 títulos nuevos y sus textos literales
+  assert.ok(termsHtml.includes('Visibilidad de las reseñas de docentes'));
+  assert.ok(
+    termsHtml.includes(
+      'Las puntuaciones y los comentarios que dejes sobre docentes se muestran públicamente, incluso a personas que no tienen cuenta. Se muestran la materia, el mes y el año de publicación, las puntuaciones y el texto. No se muestran tu nombre, tu email ni tu usuario. Stack no puede garantizar que alguien no te identifique por el contenido de lo que escribas.'
+    )
+  );
+  assert.ok(termsHtml.includes('Reglas de contenido'));
+  assert.ok(
+    termsHtml.includes(
+      'No se permiten insultos, acusaciones sin fundamento, datos personales de terceros ni información privada. Stack puede ocultar o eliminar reseñas que incumplan estas reglas o que reciban reportes.'
+    )
+  );
+  assert.ok(termsHtml.includes('Reportes y bajas'));
+  assert.ok(
+    termsHtml.includes(
+      `Cualquier persona con cuenta puede reportar una reseña. Si sos docente o autor de una reseña y querés pedir su revisión o eliminación, escribinos a <a href="mailto:${CONTACT_EMAIL}"`
+    )
+  );
+  assert.ok(
+    termsHtml.includes(
+      `${CONTACT_EMAIL}</a>. Revisamos cada pedido. Mientras un reporte está abierto, la reseña puede ocultarse del público.`
+    )
+  );
+  assert.ok(termsHtml.includes('Permiso de uso'));
+  assert.ok(
+    termsHtml.includes(
+      'Al publicar una reseña, autorizás a Stack a mostrarla públicamente en la plataforma.'
+    )
+  );
+
+  // El correo debe provenir de CONTACT_EMAIL y nunca estar escrito a mano en el componente
+  const termsSrc = fs.readFileSync(
+    path.join(rootDir, 'src/components/library/LibraryTermsPage.tsx'),
+    'utf8'
+  );
+  assert.ok(!termsSrc.includes('stackacademicapp@gmail.com'));
+  assert.ok(termsSrc.includes('{CONTACT_EMAIL}'));
+});
+
+// ============================================================================
+// (i) Aviso de Biblioteca pública en LibraryHome
+// ============================================================================
+test('(i) LibraryHome muestra el aviso público de la Biblioteca cuando el visitante no inició sesión', () => {
+  const noticeHtml = renderToStaticMarkup(React.createElement(LibraryPublicNotice));
+  assert.ok(
+    noticeHtml.includes(
+      'El listado de materiales es público. Para descargar o subir archivos necesitás iniciar sesión.'
+    )
+  );
+
+  const libraryHomeSrc = fs.readFileSync(
+    path.join(rootDir, 'src/components/library/LibraryHome.tsx'),
+    'utf8'
+  );
+  assert.match(libraryHomeSrc, /!isAuthenticated\s*&&\s*<LibraryPublicNotice\s*\/>/);
 });

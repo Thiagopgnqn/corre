@@ -37,6 +37,15 @@ interface LibraryHomeProps {
   initialSubView?: 'home' | 'my-uploads' | 'terms';
 }
 
+export const LIBRARY_PUBLIC_NOTICE_TEXT =
+  'El listado de materiales es público. Para descargar o subir archivos necesitás iniciar sesión.';
+
+export const LibraryPublicNotice: React.FC = () => (
+  <p className="text-xs sm:text-sm text-indigo-200/90 bg-indigo-500/10 border border-indigo-400/25 rounded-xl px-3 py-2 leading-relaxed break-words">
+    {LIBRARY_PUBLIC_NOTICE_TEXT}
+  </p>
+);
+
 export const LibraryHome: React.FC<LibraryHomeProps> = ({
   initialSubjectId,
   initialSubView = 'home',
@@ -347,6 +356,7 @@ export const LibraryHome: React.FC<LibraryHomeProps> = ({
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed break-words">
               {libraryStructure.heroDescription}
             </p>
+            {!isAuthenticated && <LibraryPublicNotice />}
           </div>
 
           {/* Quick Actions */}

@@ -44,6 +44,9 @@ const OVERALL_LABELS: Record<number, string> = {
   5: '5 · Excelente docente',
 };
 
+export const REVIEW_PUBLIC_VISIBILITY_NOTICE =
+  'Tu reseña es pública: cualquier persona, tenga cuenta o no, puede leerla. No se muestra tu nombre ni tu email, pero evitá escribir datos personales tuyos o de otras personas. Mantené un tono respetuoso y centrado en la materia y la cursada.';
+
 let guidelinesAcceptedInMemory = false;
 
 export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
@@ -351,7 +354,7 @@ export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md shadow-indigo-600/30 transition-all cursor-pointer"
+                className="px-5 py-2.5 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md shadow-indigo-600/30 transition-all cursor-pointer inline-flex items-center justify-center"
               >
                 Cerrar
               </button>
@@ -389,9 +392,10 @@ export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
                 <li className="flex items-start gap-2">
                   <ShieldCheck className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
                   <span>
-                    <strong>100% anónima:</strong> solo se muestra{' '}
-                    <em>&ldquo;Estudiante de [Materia]&rdquo;</em> con mes y año, y el período de
-                    cursada se oculta si el docente tiene menos de 5 reseñas.
+                    <strong>Pública y sin tu nombre:</strong> cualquier persona, tenga cuenta o no, puede
+                    leerla. Se muestra la materia, el mes y año de publicación, las puntuaciones y tu texto
+                    (el período de cursada solo se muestra si el docente tiene 5 o más reseñas). No se
+                    muestran tu nombre ni tu email, pero evitá escribir datos personales.
                   </span>
                 </li>
               </ul>
@@ -410,7 +414,7 @@ export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
                     guidelinesAcceptedInMemory = true;
                     setShowGuidelinesStep(false);
                   }}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md shadow-indigo-600/30 transition-all cursor-pointer"
+                  className="px-4 py-2.5 min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md shadow-indigo-600/30 transition-all cursor-pointer flex items-center justify-center"
                 >
                   Acepto las pautas, continuar
                 </button>
@@ -645,7 +649,7 @@ export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
                           onClick={() =>
                             setWouldRecommend(wouldRecommend === true ? null : true)
                           }
-                          className={`flex-1 py-1.5 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                          className={`flex-1 py-2 px-2.5 min-h-[44px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                             wouldRecommend === true
                               ? 'bg-emerald-600/25 border-emerald-500/50 text-emerald-300'
                               : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
@@ -659,7 +663,7 @@ export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
                           onClick={() =>
                             setWouldRecommend(wouldRecommend === false ? null : false)
                           }
-                          className={`flex-1 py-1.5 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                          className={`flex-1 py-2 px-2.5 min-h-[44px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                             wouldRecommend === false
                               ? 'bg-rose-600/25 border-rose-500/50 text-rose-300'
                               : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
@@ -680,7 +684,7 @@ export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
                           aria-label="Año de cursada"
                           value={academicYear}
                           onChange={(e) => setAcademicYear(e.target.value)}
-                          className="flex-1 rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                          className="flex-1 min-h-[44px] rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-2 text-base sm:text-xs text-white focus:outline-none"
                         >
                           <option value="">Año...</option>
                           {availableYears.map((yr) => (
@@ -693,7 +697,7 @@ export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
                           aria-label="Modalidad o cuatrimestre de cursada"
                           value={term}
                           onChange={(e) => setTerm(e.target.value as '' | '1C' | '2C' | 'A')}
-                          className="flex-1 rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                          className="flex-1 min-h-[44px] rounded-xl bg-slate-900 border border-slate-800 px-2.5 py-2 text-base sm:text-xs text-white focus:outline-none"
                         >
                           <option value="">Período...</option>
                           <option value="1C">1° Cuatr.</option>
@@ -771,6 +775,10 @@ export const ReviewFormModal: React.FC<ReviewFormModalProps> = ({
                       </div>
                     )}
                   </div>
+
+                  <p className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-100/90 leading-relaxed break-words">
+                    {REVIEW_PUBLIC_VISIBILITY_NOTICE}
+                  </p>
 
                   {errorMsg && (
                     <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">

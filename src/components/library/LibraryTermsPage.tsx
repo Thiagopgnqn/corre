@@ -179,6 +179,47 @@ export const LibraryTermsPage: React.FC<LibraryTermsPageProps> = ({
             Las solicitudes debidamente identificadas se procesan dentro de las 48 horas hábiles, procediendo a la baja inmediata y preventiva del archivo denunciado.
           </p>
         </section>
+
+        {/* Section 6: Public Professor Reviews Terms (Draft) */}
+        <section className="bg-slate-900/60 p-5 rounded-2xl border border-slate-800 space-y-4">
+          <h2 className="text-base font-bold text-white flex items-center gap-2">
+            <span className="w-6 h-6 rounded-lg bg-indigo-500/20 text-indigo-300 flex items-center justify-center text-xs font-mono font-bold shrink-0">
+              6
+            </span>
+            Visibilidad de las reseñas de docentes
+          </h2>
+          <p className="text-slate-400 break-words">
+            Las puntuaciones y los comentarios que dejes sobre docentes se muestran públicamente, incluso a personas que no tienen cuenta. Se muestran la materia, el mes y el año de publicación, las puntuaciones y el texto. No se muestran tu nombre, tu email ni tu usuario. Stack no puede garantizar que alguien no te identifique por el contenido de lo que escribas.
+          </p>
+
+          <div className="space-y-1.5 pt-1">
+            <h3 className="text-sm font-bold text-white">Reglas de contenido</h3>
+            <p className="text-slate-400 break-words">
+              No se permiten insultos, acusaciones sin fundamento, datos personales de terceros ni información privada. Stack puede ocultar o eliminar reseñas que incumplan estas reglas o que reciban reportes.
+            </p>
+          </div>
+
+          <div className="space-y-1.5 pt-1">
+            <h3 className="text-sm font-bold text-white">Reportes y bajas</h3>
+            <p className="text-slate-400 break-words">
+              Cualquier persona con cuenta puede reportar una reseña. Si sos docente o autor de una reseña y querés pedir su revisión o eliminación, escribinos a{' '}
+              <a
+                href={`mailto:${CONTACT_EMAIL}`}
+                className="text-indigo-300 hover:text-indigo-200 underline font-semibold break-all"
+              >
+                {CONTACT_EMAIL}
+              </a>
+              . Revisamos cada pedido. Mientras un reporte está abierto, la reseña puede ocultarse del público.
+            </p>
+          </div>
+
+          <div className="space-y-1.5 pt-1">
+            <h3 className="text-sm font-bold text-white">Permiso de uso</h3>
+            <p className="text-slate-400 break-words">
+              Al publicar una reseña, autorizás a Stack a mostrarla públicamente en la plataforma.
+            </p>
+          </div>
+        </section>
       </div>
 
       {/* Footer Back & Accept */}
