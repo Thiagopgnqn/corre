@@ -1,5 +1,8 @@
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { parseAllowedOrigins } from './origins.js';
+
+export { parseAllowedOrigins };
 
 if (process.env.NODE_ENV !== 'test') {
   dotenv.config();
@@ -23,7 +26,19 @@ const baseSchema = z.object({
   DIRECT_URL: z.string().optional(),
   JWT_SECRET: z.string().min(16, 'JWT_SECRET debe tener al menos 16 caracteres'),
   REFRESH_SECRET: z.string().min(16, 'REFRESH_SECRET debe tener al menos 16 caracteres'),
-  CLIENT_ORIGIN: z.string().default('http://localhost:5173'),
+  CLIENT_ORIGIN: z
+    .string()
+    .default('http://localhost:5173')
+    .superRefine((val, ctx) => {
+      try {
+        parseAllowedOrigins(val);
+      } catch (err) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: err instanceof Error ? err.message : 'CLIENT_ORIGIN inválido',
+        });
+      }
+    }),
   PORT: z.coerce.number().default(4000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   GOOGLE_CLIENT_ID: z.string().optional(),
@@ -159,7 +174,7 @@ export const env = parsed.success
       DIRECT_URL: process.env.DIRECT_URL || process.env.DATABASE_URL || '',
       JWT_SECRET: process.env.JWT_SECRET || 'dev_jwt_secret_change_in_production_min_16_chars',
       REFRESH_SECRET: process.env.REFRESH_SECRET || 'dev_refresh_secret_change_in_production_min_16_chars',
-      CLIENT_ORIGIN: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+      CLIENT_ORIGIN: process.env.CLIENT_ORIGIN ?? 'http://localhost:5173',
       PORT: Number(process.env.PORT) || 4000,
       NODE_ENV: (process.env.NODE_ENV as 'development' | 'production' | 'test') || 'development',
       GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
@@ -183,4 +198,9 @@ export const env = parsed.success
       ),
       RATE_LIMIT_DEBUG: parseRateLimitDebugEnv(process.env.RATE_LIMIT_DEBUG),
     };
+
+export const allowedClientOrigins: readonly string[] = Object.freeze(
+  parseAllowedOrigins(env.CLIENT_ORIGIN)
+);
+export const primaryClientOrigin: string = allowedClientOrigins[0];
 
