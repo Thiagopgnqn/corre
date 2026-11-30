@@ -738,6 +738,200 @@ async function main() {
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // 6. Configuración por defecto en producción (createApp() y csrfProtection sin opciones)
+  // ---------------------------------------------------------------------------
+  console.log('\n📌 6. Configuración por defecto en producción (createApp() y csrfProtection sin opciones)');
+
+  const csrfModuleUrl = pathToFileURL(
+    path.resolve(serverRootDir, 'src/middlewares/csrf.middleware.ts')
+  ).href;
+  const appModuleUrl = pathToFileURL(path.resolve(serverRootDir, 'src/app.ts')).href;
+
+  const probeDefaultProdScript = `
+    import http from 'node:http';
+    import { allowedClientOrigins, primaryClientOrigin } from ${JSON.stringify(envModuleUrl)};
+    import { csrfProtection } from ${JSON.stringify(csrfModuleUrl)};
+    import { createApp } from ${JSON.stringify(appModuleUrl)};
+
+    function invokeDefaultCsrf(originHeader: string) {
+      let nextCalled = false;
+      let statusCode = 200;
+      let body: unknown = null;
+
+      const req = {
+        method: 'POST',
+        headers: {
+          'x-requested-with': 'XMLHttpRequest',
+          origin: originHeader,
+        },
+      } as any;
+
+      const res = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(payload: unknown) {
+          body = payload;
+          return this;
+        },
+      } as any;
+
+      csrfProtection(req, res, () => {
+        nextCalled = true;
+      });
+
+      return { nextCalled, statusCode, body };
+    }
+
+    async function httpGetHealth(baseUrl: string, originHeader: string) {
+      const targetUrl = new URL('/api/health', baseUrl);
+      return new Promise<{
+        status: number;
+        allowOrigin: string | undefined;
+        allowCredentials: string | undefined;
+      }>((resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: targetUrl.hostname,
+            port: targetUrl.port,
+            path: targetUrl.pathname,
+            method: 'GET',
+            headers: { Origin: originHeader },
+          },
+          (res) => {
+            res.resume();
+            res.on('end', () => {
+              resolve({
+                status: res.statusCode ?? 0,
+                allowOrigin: res.headers['access-control-allow-origin'] as string | undefined,
+                allowCredentials: res.headers['access-control-allow-credentials'] as string | undefined,
+              });
+            });
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+    }
+
+    async function run() {
+      const app = createApp();
+      const server = http.createServer(app);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const port = (server.address() as { port: number }).port;
+      const baseUrl = \`http://127.0.0.1:\${port}\`;
+
+      try {
+        const csrfA = invokeDefaultCsrf('https://a.example');
+        const csrfB = invokeDefaultCsrf('https://b.example');
+        const csrfEvil = invokeDefaultCsrf('https://evil.example');
+        const csrfNull = invokeDefaultCsrf('null');
+
+        const corsA = await httpGetHealth(baseUrl, 'https://a.example');
+        const corsB = await httpGetHealth(baseUrl, 'https://b.example');
+        const corsEvil = await httpGetHealth(baseUrl, 'https://evil.example');
+
+        console.log(
+          JSON.stringify({
+            allowedClientOrigins,
+            primaryClientOrigin,
+            csrf: { a: csrfA, b: csrfB, evil: csrfEvil, nullOrigin: csrfNull },
+            cors: { a: corsA, b: corsB, evil: corsEvil },
+          })
+        );
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+
+    run().catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+  `;
+
+  const defaultMultiRes = runIsolatedTsxScript(probeDefaultProdScript, {
+    NODE_ENV: 'production',
+    CLIENT_ORIGIN: 'https://a.example,https://b.example',
+  });
+  const defaultMultiOut =
+    defaultMultiRes.status === 0 ? JSON.parse(defaultMultiRes.stdout.trim()) : null;
+
+  assert(
+    defaultMultiRes.status === 0 &&
+      JSON.stringify(defaultMultiOut?.allowedClientOrigins) ===
+        JSON.stringify(['https://a.example', 'https://b.example']) &&
+      defaultMultiOut?.primaryClientOrigin === 'https://a.example',
+    'Default production (multi-origen): allowedClientOrigins y primaryClientOrigin leen ambos orígenes en orden'
+  );
+
+  assert(
+    defaultMultiOut?.csrf?.a?.nextCalled === true && defaultMultiOut?.csrf?.a?.statusCode === 200,
+    'Default production (multi-origen): csrfProtection sin opciones acepta https://a.example (next())'
+  );
+
+  assert(
+    defaultMultiOut?.csrf?.b?.nextCalled === true && defaultMultiOut?.csrf?.b?.statusCode === 200,
+    'Default production (multi-origen): csrfProtection sin opciones acepta https://b.example (next())'
+  );
+
+  assert(
+    defaultMultiOut?.csrf?.evil?.nextCalled === false &&
+      defaultMultiOut?.csrf?.evil?.statusCode === 403,
+    'Default production (multi-origen): csrfProtection sin opciones rechaza https://evil.example (403)'
+  );
+
+  assert(
+    defaultMultiOut?.csrf?.nullOrigin?.nextCalled === false &&
+      defaultMultiOut?.csrf?.nullOrigin?.statusCode === 403,
+    'Default production (multi-origen): csrfProtection sin opciones rechaza Origin "null" (403)'
+  );
+
+  assert(
+    defaultMultiOut?.cors?.b?.status === 200 &&
+      defaultMultiOut?.cors?.b?.allowOrigin === 'https://b.example' &&
+      defaultMultiOut?.cors?.b?.allowCredentials === 'true',
+    'Default production (multi-origen): createApp() sin opciones acepta https://b.example con Origin exacto y credentials=true'
+  );
+
+  assert(
+    defaultMultiOut?.cors?.evil?.status === 500 && !defaultMultiOut?.cors?.evil?.allowOrigin,
+    'Default production (multi-origen): createApp() sin opciones rechaza https://evil.example sin Access-Control-Allow-Origin'
+  );
+
+  const defaultSingleRes = runIsolatedTsxScript(probeDefaultProdScript, {
+    NODE_ENV: 'production',
+    CLIENT_ORIGIN: 'https://a.example',
+  });
+  const defaultSingleOut =
+    defaultSingleRes.status === 0 ? JSON.parse(defaultSingleRes.stdout.trim()) : null;
+
+  assert(
+    defaultSingleRes.status === 0 &&
+      JSON.stringify(defaultSingleOut?.allowedClientOrigins) ===
+        JSON.stringify(['https://a.example']) &&
+      defaultSingleOut?.primaryClientOrigin === 'https://a.example',
+    'Default production (un solo origen): allowedClientOrigins y primaryClientOrigin leen solo https://a.example'
+  );
+
+  assert(
+    defaultSingleOut?.csrf?.a?.nextCalled === true &&
+      defaultSingleOut?.csrf?.b?.nextCalled === false &&
+      defaultSingleOut?.csrf?.b?.statusCode === 403,
+    'Default production (un solo origen): csrfProtection sin opciones acepta https://a.example y rechaza https://b.example (403)'
+  );
+
+  assert(
+    defaultSingleOut?.cors?.a?.status === 200 &&
+      defaultSingleOut?.cors?.a?.allowOrigin === 'https://a.example' &&
+      defaultSingleOut?.cors?.a?.allowCredentials === 'true' &&
+      defaultSingleOut?.cors?.b?.status === 500 &&
+      !defaultSingleOut?.cors?.b?.allowOrigin,
+    'Default production (un solo origen): createApp() sin opciones acepta https://a.example y rechaza https://b.example'
+  );
+
   console.log('\n======================================================================');
   console.log(` 📊 RESULTADO TESTS CLIENT ORIGINS (MULTI-ORIGEN): ${passed} pasaron, ${failed} fallaron`);
   console.log('======================================================================\n');
